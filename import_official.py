@@ -40,8 +40,8 @@ raw["season"] = raw["시즌"].str.lstrip("'").astype(int)
 raw["team_id"] = raw["팀명"].map(TEAM_CODE)
 raw["outs"] = raw["IP"].map(to_outs)
 raw["G"] = raw["G"].astype(int)
-for c in ["R", "ER"]:
-    raw[c] = raw[c].map(num).astype(int)
+for c in ["R", "ER", "W", "L", "SV", "HLD"]:
+    raw[c] = raw[c].map(num).fillna(0).astype(int)
 raw["ERA_num"] = raw["ERA"].map(num)
 assert raw["team_id"].notna().all(), raw[raw["team_id"].isna()]["팀명"].unique()
 
@@ -85,17 +85,19 @@ for r in raw.itertuples():
     home = rows_ps[rows_ps.team_id == r.team_id]
     psid = int((home if len(home) else rows_ps.sort_values("games")).iloc[-1]["player_season_id"])
     rows.append((psid, r.G, r.outs, r.R, r.ER, r.ERA_num, "KBO 기록실", COLLECTED,
-                 m.games, m.outs, m.runs, r.선수명 != name, len(m.teams) > 1))
+                 m.games, m.outs, m.runs, r.선수명 != name, len(m.teams) > 1,
+                 r.W, r.L, r.SV, r.HLD))
 
 con.execute("DELETE FROM SEASON_STATS_OFFICIAL")
 con.executemany("""INSERT INTO SEASON_STATS_OFFICIAL (player_season_id, games_official, outs_official,
-                   runs_official, earned_runs_official, era_official, source, collected_date)
-                   VALUES (?,?,?,?,?,?,?,?)""", [x[:8] for x in rows])
+                   runs_official, earned_runs_official, era_official, source, collected_date,
+                   wins_official, losses_official, saves_official, holds_official)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", [x[:8] + x[13:17] for x in rows])
 con.commit()
 
 # ── 검증 리포트 ──
 res = pd.DataFrame(rows, columns=["psid", "G", "outs", "R", "ER", "ERA", "src", "date",
-                                  "g_db", "o_db", "r_db", "renamed", "traded"])
+                                  "g_db", "o_db", "r_db", "renamed", "traded", "W", "L", "SV", "HLD"])
 matched_ps = set(db[db.player_season_id.isin(res.psid)][["player_id", "season_id"]].itertuples(index=False))
 missing = tot[[ (r.player_id, r.season_id) not in matched_ps for r in tot.itertuples()]]
 print(f"붙여 넣은 기록 {len(raw)}줄 → 연결 {len(res)}줄 / 연결 실패 {len(unmatched)}줄")

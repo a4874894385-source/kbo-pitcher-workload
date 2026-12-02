@@ -14,6 +14,7 @@
 --      + batters_faced, walks_hbp, strikeouts 추가
 --   4. 선수 ID를 [A]의 투수 ID로 사용 (동명이인 구분)
 --   5. 공식 시즌 기록을 별도 테이블 SEASON_STATS_OFFICIAL로 분리 (출처 구분)
+--   8. SEASON_STATS_OFFICIAL에 승·패·세이브·홀드 추가 (기록실 수동 전사, 팀 성적 합계용)
 --   7. PLAYER_SEASON.back_number: 같은 구단·시즌 동명이인 구분용 등번호 (KBO 선수 조회, 수동 입력)
 --   6. 혹사지수 가중치: 연속 등판일수 → 최근 7일 등판일수 (선발 등판은 1)
 --      실데이터 적용 결과 기존 방식은 불펜 평균 가중치가 ×1.25에 그쳐 연투 부담이 드러나지 않음
@@ -88,6 +89,10 @@ CREATE TABLE SEASON_STATS_OFFICIAL (
     runs_official         INTEGER,
     earned_runs_official  INTEGER NOT NULL,
     era_official          REAL,                 -- 기록실 표기값 그대로 (검증용)
+    wins_official         INTEGER,              -- 승 (W)
+    losses_official       INTEGER,              -- 패 (L)
+    saves_official        INTEGER,              -- 세이브 (SV)
+    holds_official        INTEGER,              -- 홀드 (HLD)
     source                VARCHAR(30) NOT NULL DEFAULT 'KBO 기록실',
     collected_date        DATE NOT NULL
 );

@@ -286,8 +286,9 @@ menu = st.segmented_control("기능", MENU, default=MENU[0], key="menu",
 st.write("")
 
 summary = q("SELECT * FROM V_WORKLOAD_LEVEL WHERE season_id = ?", (season,))
-if "back_number" not in summary:   # 등번호 추가 전에 만든 예전 DB 파일이면 안내하고 멈춤
-    st.error("kbo_workload.db가 예전 버전이에요. 등번호·공식 ERA가 들어간 최신 kbo_workload.db로 "
+_off_cols = q("PRAGMA table_info(SEASON_STATS_OFFICIAL)")["name"].tolist()
+if "back_number" not in summary or "wins_official" not in _off_cols:   # 예전 DB 파일이면 안내하고 멈춤
+    st.error("kbo_workload.db가 예전 버전이에요. 등번호·승·홀드·세이브가 들어간 최신 kbo_workload.db로 "
              "app.py와 같은 폴더의 파일을 바꾼 뒤 새로고침해 주세요.")
     st.stop()
 summary["player_name"] = [n if pd.isna(b) else f"{n} #{b}"              # 동명이인 등번호 표시
@@ -391,14 +392,26 @@ def page_team():
     team_all = summary[summary["team_name"] == team]
     top_t = team_all.sort_values("season_workload", ascending=False).iloc[0]   # 구단 내 혹사지수 1위
     ca, cb = st.columns([2, 3])
+    # 팀 투수 성적: 기록실 개인 기록(승·패·세이브·홀드·자책점)을 팀별로 합산
+    rec = q("""SELECT SUM(o.wins_official) AS w, SUM(o.losses_official) AS l,
+                      SUM(o.saves_official) AS sv, SUM(o.holds_official) AS hld,
+                      SUM(o.earned_runs_official) AS er, SUM(o.outs_official) AS outs
+               FROM SEASON_STATS_OFFICIAL o JOIN PLAYER_SEASON ps USING (player_season_id)
+               JOIN TEAM t USING (team_id)
+               WHERE ps.season_id = ? AND t.team_name = ?""", (season, team)).iloc[0]
+    team_era = "—" if not rec["outs"] else f"{rec['er'] * 27 / rec['outs']:.2f}"
+    grid = stat_grid([("팀 ERA", team_era), ("승 – 패", f"{int(rec['w'] or 0)}승 {int(rec['l'] or 0)}패"),
+                      ("홀드", f"{int(rec['hld'] or 0)}"), ("세이브", f"{int(rec['sv'] or 0)}"),
+                      ("등판 투수", f"{len(team_all)}명"),
+                      ("2연투", f"{int(team_all['back_to_back'].sum())}회")]).replace(
+        "repeat(4,auto)", "repeat(3,auto)")
     html(ca, f'<div class="kcard">{team_badge(team, 72)}<div style="flex:1">'
-             f'<div class="ttl">{season} 시즌 · {role if role != "전체" else "전체 투수"}</div>'
+             f'<div class="ttl">{season} 시즌 팀 투수 성적</div>'
              f'<div class="nm" style="color:{t_color}">{team}</div><div style="height:8px"></div>'
-             + stat_grid([("등판 투수", f"{len(df)}명"), ("선발 등판", f"{int(df['starts'].sum())}번"),
-                          ("투구 수", f"{int(df['pitches'].sum()):,}"),
-                          ("2연투", f"{int(df['back_to_back'].sum())}회")]) + '</div></div>')
+             + grid + '</div></div>')
     html(cb, pitcher_card(top_t, f"{team} 혹사지수 1위", tired=True))   # 구단 1위도 >< 얼굴
-    st.write("")
+    st.caption("팀 ERA·승·패·홀드·세이브는 KBO 기록실 투수 개인 기록의 합계예요. "
+               "시즌 중 이적한 투수는 시즌 전체 기록이 마지막 소속 구단에 합산돼요.")
     show_table(df, list(SUMMARY_COLS))
 
 # ── ② 투수 혹사지수 ──────────────────────────────────────────────────
