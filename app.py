@@ -133,15 +133,21 @@ header[data-testid="stHeader"]{height:2.5rem;background:transparent}
 
 def pitcher_svg(color, size=104, number="", jersey="color", tired=False):
     """원본 일러스트: 얼굴 없는 기본 프로필형 투수 (모자·유니폼만 구단색, 로고 없음)
-    tired=True → 혹사지수 1위용 >< 얼굴 (눈물 살짝 + 처진 입)"""
-    face = ('<g stroke="#5a3a2a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">'
+    tired=True → 혹사지수 1위용 지친 얼굴 (TIRED_STYLE: 처진 눈+다크서클 / 눈물)"""
+    TEAR = ('<g stroke="#5a3a2a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" fill="none">'
             '<polyline points="50.5,59.3 54.8,61.8 50.5,64.3"/><polyline points="69.5,59.3 65.2,61.8 69.5,64.3"/>'
             '<path d="M57.4 69.6 Q60 68 62.6 69.6"/></g>'                                          # 살짝 처진 입
             '<path d="M52.6 64.6 Q51.3 67 52.6 68 Q53.9 67 52.6 64.6 Z" fill="#a8dcff" stroke="#5aa9e6" stroke-width=".5"/>'
             '<path d="M67.4 64.6 Q66.1 67 67.4 68 Q68.7 67 67.4 64.6 Z" fill="#a8dcff" stroke="#5aa9e6" stroke-width=".5"/>'
             '<ellipse cx="48.6" cy="66.6" rx="2.6" ry="1.4" fill="#ff9a9a" opacity=".35"/>'
-            '<ellipse cx="71.4" cy="66.6" rx="2.6" ry="1.4" fill="#ff9a9a" opacity=".35"/>'
-            ) if tired else ""
+            '<ellipse cx="71.4" cy="66.6" rx="2.6" ry="1.4" fill="#ff9a9a" opacity=".35"/>')
+    DARK = ('<path d="M49.4 63.6 Q52.5 70 55.6 63.6 Q52.5 66 49.4 63.6 Z '
+            'M64.4 63.6 Q67.5 70 70.6 63.6 Q67.5 66 64.4 63.6 Z" fill="#6b5f9e" opacity=".62"/>'   # 축 처진 다크서클
+            '<path d="M55 60.6 Q52.6 60.9 50.2 62.8 M65 60.6 Q67.4 60.9 69.8 62.8" stroke="#3a2a20" '
+            'stroke-width="1.7" stroke-linecap="round" fill="none"/>'                               # 9시 20분 처진 눈
+            '<path d="M57.4 69.6 H62.6" stroke="#5a3a2a" stroke-width="1.4" '
+            'stroke-linecap="round" fill="none"/>')                                                 # 일자 입
+    face = {"tear": TEAR, "dark": DARK}.get(TIRED_STYLE, TEAR) if tired else ""
     cid = "p" + color[1:] + jersey[0]
     skin, skin_d, ear = "#f3c6a1", "#e3a985", "#ebb791"
     body = color if jersey == "color" else "#ffffff"
@@ -177,6 +183,7 @@ def pitcher_svg(color, size=104, number="", jersey="color", tired=False):
     return " ".join(line.strip() for line in svg.splitlines())
 
 
+TIRED_STYLE = "dark"   # 혹사지수 1위 얼굴: "dark"(처진 눈+다크서클) / "tear"(눈물)
 LOGO_DIR = Path(__file__).parent / "logos"   # 로고 파일: logos/HH.png 처럼 구단 코드로 저장
 LOGO_MIME = {".png": "image/png", ".svg": "image/svg+xml", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
              ".webp": "image/webp"}
@@ -342,7 +349,18 @@ LEVEL_OF = {v: k for k, v in LEVEL_ORDER.items()}
 LEVEL_KEY = 10_000_000   # 단계 정렬값 = 단계 순서 × 1천만 + 혹사지수
 
 
-def show_table(df, cols, extra=None):
+def table_height(key, n_rows):
+    """표 길이 선택 (10줄 / 20줄 / 전체). 10줄 이하인 표는 선택 없이 전부 보여 줌"""
+    if n_rows <= 10:
+        return {"height": n_rows * 35 + 40}
+    _, c = st.columns([5, 2])
+    opt = c.segmented_control("표 길이", ["10줄", "20줄", "전체"], default="10줄", key=f"h_{key}",
+                              label_visibility="collapsed") or "10줄"
+    rows = {"10줄": 10, "20줄": 20}.get(opt, n_rows)
+    return {"height": min(rows, n_rows) * 35 + 40}
+
+
+def show_table(df, cols, extra=None, key="tbl"):
     out = df[cols].rename(columns=SUMMARY_COLS)
     labels = out["단계"].copy() if "단계" in out else None
     if labels is not None and "혹사지수" in out:
@@ -370,7 +388,8 @@ def show_table(df, cols, extra=None):
             lambda col: [f"color: {LEVEL_FG.get(labels.loc[i], '')}; "
                          f"background-color: {LEVEL_BG.get(labels.loc[i], '')}; font-weight: 700"
                          for i in col.index], subset=["혹사지수"])
-    st.dataframe(styled, column_config=COL_CFG | (extra or {}), hide_index=True, width="stretch")
+    st.dataframe(styled, column_config=COL_CFG | (extra or {}), hide_index=True, width="stretch",
+                 **table_height(key, len(out)))
 
 
 # ── 시즌 요약판 ──────────────────────────────────────────────────────
@@ -412,7 +431,7 @@ def page_team():
     html(cb, pitcher_card(top_t, f"{team} 혹사지수 1위", tired=True))   # 구단 1위도 >< 얼굴
     st.caption("팀 ERA·승·패·홀드·세이브는 KBO 기록실 투수 개인 기록의 합계예요. "
                "시즌 중 이적한 투수는 시즌 전체 기록이 마지막 소속 구단에 합산돼요.")
-    show_table(df, list(SUMMARY_COLS))
+    show_table(df, list(SUMMARY_COLS), key="team")
 
 # ── ② 투수 혹사지수 ──────────────────────────────────────────────────
 def page_workload():
@@ -458,7 +477,7 @@ def page_workload():
     st.caption(f"조건에 맞는 투수 {n_max if len(rank) else 0}명 중 {len(rank)}명 표시 · "
                "순위는 그 보직 안에서 혹사지수 높은 순")
     SUMMARY_COLS["순위"] = "순위"
-    show_table(rank, ["순위"] + [c for c in SUMMARY_COLS if c != "순위"])
+    show_table(rank, ["순위"] + [c for c in SUMMARY_COLS if c != "순위"], key="rank")
 
     st.divider()
     st.subheader("투수별 등판 일지")
@@ -493,7 +512,7 @@ def page_workload():
     st.caption("막대 색이 진할수록 최근 7일 안에 자주 등판한 상태에서 던진 경기예요.")
     st.dataframe(log[["등판일", "구분", "투구수", "이닝", "휴식일", "연속등판", "최근7일등판",
                       "가중치", "혹사지수", "피안타", "실점"]],
-                 hide_index=True, width="stretch")
+                 hide_index=True, width="stretch", **table_height("log", len(log)))
 
 # ── ③ 시즌별 성적 비교 ───────────────────────────────────────────────
 def page_season():
@@ -752,7 +771,7 @@ def page_compare():
 
     cmp = pd.DataFrame({"항목": list(facts(ra)), f"A · {ra['player_name']}": facts(ra).values(),
                         f"B · {rb['player_name']}": facts(rb).values()})
-    st.dataframe(cmp, hide_index=True, width="stretch")
+    st.dataframe(cmp, hide_index=True, width="stretch", height=len(cmp) * 35 + 40)   # 항목 전부 표시
 
     both = q("""SELECT player_season_id, game_date, SUM(workload_index) AS w
                 FROM V_APPEARANCE_WORKLOAD WHERE player_season_id IN (?, ?)
