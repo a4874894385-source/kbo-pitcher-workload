@@ -101,7 +101,7 @@ def search_pitcher(col, key, pool, default_pos, title):
         return r
     hits = pool[pool["player_name"].str.contains(term, regex=False)].head(12)
     if hits.empty:
-        col.warning(f"'{term}'과(와) 일치하는 투수가 없어요. 기본 투수를 보여 줄게요.")
+        col.warning(f"'{term}' 일치 투수 없음 · 기본 투수 표시")
         return pool.iloc[default_pos]
     if len(hits) == 1:
         return hits.iloc[0]
@@ -124,6 +124,28 @@ header[data-testid="stHeader"]{height:2.5rem;background:transparent}
 .kcard .nm{font-size:24px;font-weight:800;line-height:1.2;color:#222}
 .kcard .sub{font-size:13px;color:#666;margin:2px 0 10px}
 .kgrid{display:grid;grid-template-columns:repeat(4,auto);gap:4px 18px}
+.pcard{background:#fff;border:1px solid #eee;border-radius:16px;overflow:hidden;
+ box-shadow:0 2px 10px rgba(0,0,0,.04);height:100%;display:flex;flex-direction:column}
+.pcard .band{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 18px;color:#fff}
+.pcard .band .ttl2{font-size:12px;opacity:.85;font-weight:700;letter-spacing:.02em}
+.pcard .band .nm2{font-size:22px;font-weight:800;line-height:1.2}
+.pcard .band .chip{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.16);
+ border-radius:999px;padding:2px 10px;font-size:13px;font-weight:700}
+.pcard .band .klvl{color:#333}
+.prof{background:#fff;border:1px solid #eee;border-radius:16px;overflow:hidden;
+ box-shadow:0 2px 10px rgba(0,0,0,.04);box-sizing:border-box}
+.prof .top{height:38px;display:flex;align-items:center;color:#fff;font-size:13px;font-weight:700;
+ letter-spacing:.02em}
+.prof .row{display:flex;gap:16px;padding:0 18px 14px;align-items:flex-start}
+.prof .av{margin-top:10px;flex-shrink:0;background:#fff;border-radius:26px;padding:4px;height:max-content;
+ display:flex;align-items:center;justify-content:center}
+.prof .info{flex:1;padding-top:14px;min-width:0}
+.prof .nm{font-size:27px;font-weight:800;line-height:1.2;color:#222}
+.prof .sub{font-size:14px;color:#666;margin:3px 0 12px}
+.prof .kgrid{grid-template-columns:repeat(5,minmax(max-content,1fr));gap:8px 22px;justify-content:start}
+.prof .kgrid .k{font-size:13px}.prof .kgrid .v{font-size:19px}
+.pcard .body{display:flex;gap:18px;align-items:center;padding:12px 18px;flex:1}
+.pcard .kgrid{grid-template-columns:repeat(4,max-content);gap:6px 34px;justify-content:start}
 .kgrid .k{font-size:12px;color:#999}.kgrid .v{font-size:16px;font-weight:700;color:#333}
 .kbadge{display:inline-flex;align-items:center;justify-content:center;border-radius:50%;
  color:#fff;font-weight:800;flex-shrink:0}
@@ -237,22 +259,45 @@ def level_pill(level_icon):
             f'{level_icon}</span>')
 
 
-def pitcher_card(r, title="", number="", tired=None):
+def profile_card(color, title, avatar_html, name_html, sub_html, body_html, av_w=104):
+    """팀 색 상단 띠 + 띠에 걸친 아바타 + 오른쪽에 이름·소속 → 아래 기록 (프로필형 카드)"""
+    return (f'<div class="prof"><div class="top" style="background:{color};padding-left:18px">'
+            f'{title}</div><div class="row"><div class="av">{avatar_html}</div>'
+            f'<div class="info"><div class="nm">{name_html}</div>'
+            + (f'<div class="sub">{sub_html}</div>' if sub_html else '<div style="height:8px"></div>')
+            + f'{body_html}</div></div></div>')
+
+
+def band_card(color, title, name, chips, body):
+    """팀 색 띠(제목·이름·칩) + 본문으로 된 카드"""
+    chip_html = "".join(f'<span class="chip">{c}</span>' for c in chips)
+    return (f'<div class="pcard"><div class="band" style="background:{color}">'
+            f'<span class="ttl2">{title}</span><span class="nm2">{name}</span>{chip_html}</div>'
+            f'<div class="body">{body}</div></div>')
+
+
+def pitcher_card(r, title="", number="", tired=None, accent=False, avatar=104):
     color = TEAM_COLOR.get(r["team_name"], "#888")
     era = "—" if pd.isna(r["era_official"]) else f"{r['era_official']:.2f}"
     lv = LEVEL_FG.get(r["level"], "#333")
     opp = "—" if pd.isna(r["opp_avg"]) else f"{r['opp_avg']:.3f}".lstrip("0")
-    items = [("혹사지수", f'<span style="color:{lv}">{int(r["season_workload"]):,}</span>'), ("ERA", era),
-             ("피안타율", opp), ("평균 가중치", f"×{r['avg_weight']:.2f}"),
-             ("등판", f"{int(r['games'])}경기"), ("이닝", r["innings_text"]),
-             ("투구 수", f"{int(r['pitches']):,}"),
-             ("2연투 / 3연투+", f"{int(r['back_to_back'])} / {int(r['three_plus'])}")]
+    def n(c):
+        v = r.get(c)
+        return "—" if v is None or pd.isna(v) else f"{int(v)}"
+    # 1줄 = 부담, 2줄 = 성적
+    items = [("혹사지수", f'<span style="color:{lv}">{int(r["season_workload"]):,}</span>'),
+             ("평균 가중치", f"×{r['avg_weight']:.2f}"),
+             ("2연투 / 3연투+", f"{int(r['back_to_back'])} / {int(r['three_plus'])}"),
+             ("등판", f"{int(r['games'])}경기"), ("투구 수", f"{int(r['pitches']):,}"),
+             ("ERA", era), ("승 – 패", f"{n('w_off')}승 {n('l_off')}패"),
+             ("홀드", n("h_off")), ("세이브", n("s_off")), ("이닝", r["innings_text"])]
     if tired is None:                                    # 따로 지정 안 하면: 리그 혹사지수 1위면 >< 얼굴
         tired = int(r["season_workload"]) >= MAX_W
-    return (f'<div class="kcard">{pitcher_svg(color, number=number, tired=tired)}<div style="flex:1">'
-            f'<div class="ttl">{title}</div><div class="nm">{r["player_name"]}</div>'
-            f'<div class="sub">{small_logo(r["team_name"])}<b style="color:{color}">{r["team_name"]}</b> · {r["role"]} · '
-            f'{level_pill(r["level"])}</div>{stat_grid(items)}</div></div>')
+    # 프로필형: 팀 색 띠에 아바타가 걸치고, 오른쪽에 이름·소속, 그 아래 기록
+    sub = (f'{small_logo(r["team_name"])}<b style="color:{color}">{r["team_name"]}</b> · {r["role"]} · '
+           f'{level_pill(r["level"])}')
+    return profile_card(color, title, pitcher_svg(color, size=avatar, number=number, tired=tired),
+                        r["player_name"], sub, stat_grid(items), av_w=avatar)
 
 
 def html(target, markup):
@@ -267,16 +312,19 @@ MENU = [":material/groups: 구단별 투수 현황", ":material/local_fire_depar
         ":material/compare_arrows: 두 투수 비교"]
 
 # ① 최상단: 연도 콤보박스 (+ 혹사지수 설명 버튼)
-h_season, _, h_help = st.columns([1.3, 6.2, 1.5], vertical_alignment="bottom")
+h_season, h_help, _ = st.columns([1.3, 1.3, 6.4], vertical_alignment="bottom")   # 시즌 옆에 설명 버튼
 season = h_season.selectbox("시즌", seasons, key="season")
 with h_help.popover("혹사지수란?"):
     st.markdown(
         "**등판별 혹사지수**  \n= 투구 수 × 최근 7일(당일 포함) 등판일수  \n"
         "· 선발 등판은 가중치 1  \n· 더블헤더는 하루로 계산  \n\n"
         "**예시** (매일 20구씩 3연투)  \n1일째 20 → 2일째 40 → 3일째 60점  \n"
-        "하루 쉬어도 최근 7일 안의 등판은 계속 누적돼요.  \n\n"
-        "**단계**: 시즌 안에서 상·중·하위 ⅓  \n"
-        "※ '높음'은 부상 위험이나 의학적 혹사를 뜻하지 않습니다.")
+        "하루 휴식 후에도 최근 7일 내 등판은 계속 누적  \n\n"
+        "**평균 가중치** = 혹사지수 ÷ 투구 수  \n"
+        "연투로 몰아 던진 정도 (×1.0 = 연투 없음)  \n\n"
+        "**경기당 불펜 혹사지수** = 팀 불펜 혹사지수 ÷ 경기 수  \n\n"
+        "**단계**: 시즌 내 상·중·하위 ⅓  \n"
+        "※ '높음'은 부상 위험이나 의학적 혹사를 뜻하지 않음")
 
 # ② 이름 + 제목
 html(st, '<div style="margin:6px 0 12px">'
@@ -296,14 +344,20 @@ summary = q("SELECT * FROM V_WORKLOAD_LEVEL WHERE season_id = ?", (season,))
 _off_cols = q("PRAGMA table_info(SEASON_STATS_OFFICIAL)")["name"].tolist()
 _game_cols = q("PRAGMA table_info(GAME)")["name"].tolist()
 if "back_number" not in summary or "wins_official" not in _off_cols or "home_score" not in _game_cols:   # 예전 DB 파일이면 안내하고 멈춤
-    st.error("kbo_workload.db가 예전 버전이에요. 등번호·승·홀드·세이브·경기 점수가 들어간 최신 kbo_workload.db로 "
-             "app.py와 같은 폴더의 파일을 바꾼 뒤 새로고침해 주세요.")
+    st.error("kbo_workload.db가 예전 버전 · 등번호·승·홀드·세이브·경기 점수가 포함된 최신 kbo_workload.db로 "
+             "app.py와 같은 폴더의 파일 교체 후 새로고침")
     st.stop()
 summary["player_name"] = [n if pd.isna(b) else f"{n} #{b}"              # 동명이인 등번호 표시
                           for n, b in zip(summary["player_name"], summary["back_number"])]
 summary["role"] = role_of(summary)
 summary["level"] = summary["workload_level"].map(LEVEL_ICON)
 summary["avg_weight"] = (summary["season_workload"] / summary["pitches"]).round(2)
+_whs = q("""SELECT ps.player_id, SUM(o.wins_official) AS w_off, SUM(o.losses_official) AS l_off,
+                   SUM(o.holds_official) AS h_off,
+                   SUM(o.saves_official) AS s_off
+            FROM SEASON_STATS_OFFICIAL o JOIN PLAYER_SEASON ps USING (player_season_id)
+            WHERE ps.season_id = ? GROUP BY ps.player_id""", (season,))
+summary = summary.merge(_whs, on="player_id", how="left")
 MAX_W = int(summary["season_workload"].max())
 
 team_df = q("SELECT * FROM V_TEAM_SEASON_SUMMARY WHERE season_id = ?", (season,))
@@ -316,6 +370,12 @@ team_df = team_df.merge(bullpen, on="team_id").sort_values("bullpen_workload", a
 standings = q("""SELECT team_id, final_rank, wins, draws, losses, win_pct, rank_note
                  FROM V_TEAM_STANDINGS WHERE season_id = ?""", (season,))
 team_df = team_df.merge(standings, on="team_id", how="left")
+team_df["games_played"] = q("""SELECT team_id, COUNT(*) AS g FROM (
+        SELECT home_team_id AS team_id FROM GAME WHERE season_id = ?
+        UNION ALL SELECT away_team_id FROM GAME WHERE season_id = ?) GROUP BY team_id""",
+    (season, season)).set_index("team_id")["g"].reindex(team_df["team_id"]).values
+team_df["bp_per_game"] = (team_df["bullpen_workload"] / team_df["games_played"]).round(0)   # 경기당 (양)
+team_df["bp_weight"] = (team_df["bullpen_workload"] / team_df["bullpen_pitches"]).round(2)  # 평균 가중치 (연투 강도)
 
 
 def record_text(t, short=False):
@@ -368,7 +428,10 @@ def table_height(key, n_rows):
     """표 길이 선택 (10줄 / 20줄 / 전체). 10줄 이하인 표는 선택 없이 전부 보여 줌"""
     if n_rows <= 10:
         return {"height": n_rows * 35 + 40}
-    _, c = st.columns([5, 2])
+    try:                                   # 오른쪽 끝에 붙이기 (Streamlit 1.48+)
+        c = st.container(horizontal=True, horizontal_alignment="right")
+    except TypeError:                      # 예전 버전: 좁은 오른쪽 칸
+        _, c = st.columns([8, 2])
     opt = c.segmented_control("표 길이", ["10줄", "20줄", "전체"], default="10줄", key=f"h_{key}",
                               label_visibility="collapsed") or "10줄"
     rows = {"10줄": 10, "20줄": 20}.get(opt, n_rows)
@@ -441,13 +504,13 @@ def page_team():
                       ("세이브", f"{int(rec['sv'] or 0)}"),
                       ("2연투", f"{int(team_all['back_to_back'].sum())}회")]).replace(
         "repeat(4,auto)", "repeat(3,auto)")
-    html(ca, f'<div class="kcard">{team_badge(team, 72)}<div style="flex:1">'
-             f'<div class="ttl">{season} 시즌 팀 투수 성적</div>'
-             f'<div class="nm" style="color:{t_color}">{team}</div><div style="height:8px"></div>'
-             + grid + '</div></div>')
+    html(ca, profile_card(t_color, f"{season} 시즌 팀 투수 성적", team_badge(team, 64),
+                          f'<span style="color:{t_color}">{team}</span>', "",
+                          grid.replace("repeat(3,auto)", "repeat(3,max-content)")
+                          .replace('class="kgrid"', 'class="kgrid" style="gap:6px 30px;grid-template-columns:repeat(3,max-content)"'), av_w=64))
     html(cb, pitcher_card(top_t, f"{team} 혹사지수 1위", tired=True))   # 구단 1위도 >< 얼굴
-    st.caption("순위·승무패는 경기 최종 점수로 계산했어요. 팀 ERA·홀드·세이브는 KBO 기록실 투수 개인 기록의 "
-               "합계라, 시즌 중 이적한 투수는 시즌 전체 기록이 마지막 소속 구단에 합산돼요.")
+    st.caption("순위·승무패는 경기 최종 점수로 계산 · 팀 ERA·홀드·세이브는 KBO 기록실 투수 개인 기록 합계 "
+               "(시즌 중 이적 투수는 시즌 전체 기록이 마지막 소속 구단에 합산)")
     show_table(df, list(SUMMARY_COLS), key="team")
 
 # ── ② 투수 혹사지수 ──────────────────────────────────────────────────
@@ -455,29 +518,32 @@ def page_workload():
     # 리그 혹사지수 1위 · 불펜 부담 1위 팀 카드 (이 메뉴에서만 표시)
     top = summary.sort_values("season_workload", ascending=False).iloc[0]
     top_team = team_df.iloc[0]
-    first = (f'<div style="display:flex;gap:16px;align-items:center">{team_badge(top_team["team_name"], 64)}<div>'
+    # 불펜 부담 팀 카드 (띠 없는 기본 카드: 1위 팀 + 2~4위 팀 칸, 칸마다 그 팀 색)
+    first = (f'<div style="display:flex;gap:16px;align-items:center">{team_badge(top_team["team_name"], 72)}<div>'
              f'<div class="ttl">불펜 부담 1위 팀 · 구원 등판 기준</div><div class="nm">{top_team["team_name"]}</div>'
              f'<div class="sub" style="margin:2px 0 6px"><b>{record_text(top_team)}</b></div>' + stat_grid([
-                 ("불펜 혹사지수", f"{int(top_team['bullpen_workload']):,}"),
-                 ("2연투", f"{int(top_team['back_to_back'])}회"),
-                 ("기용 투수", f"{int(top_team['pitchers_used'])}명")]).replace(
-                 "repeat(4,auto)", "repeat(3,auto)") + '</div></div>')
+                 ("경기당 불펜 혹사지수", f"{int(top_team['bp_per_game']):,}"),
+                 ("평균 가중치", f"×{top_team['bp_weight']:.2f}"),
+                 ("2연투", f"{int(top_team['back_to_back'])}회")]).replace(
+                 "repeat(4,auto)", "repeat(3,max-content)").replace('class="kgrid"',
+                 'class="kgrid" style="gap:4px 28px"') + '</div></div>')
     rows = "".join(                                                   # 2~4위 팀: 작은 칸을 가로로
-        f'<div style="background:#f7f8fa;border-radius:10px;padding:8px 10px;'
+        f'<div style="background:#f7f8fa;border-radius:10px;padding:8px 12px;'
         f'border-top:3px solid {TEAM_COLOR.get(t["team_name"], "#888")}">'
         f'<div style="font-size:11px;color:#999;font-weight:700">불펜 부담 {i}위</div>'
         f'<div style="font-size:13px;font-weight:800;white-space:nowrap;'
         f'color:{TEAM_COLOR.get(t["team_name"], "#555")}">{small_logo(t["team_name"], 16)}'
         f'{TEAM_SHORT.get(t["team_name"], t["team_name"])}</div>'
-        f'<div style="font-size:13px;font-weight:700;color:#333">{int(t["bullpen_workload"]):,}</div>'
+        f'<div style="font-size:13px;font-weight:700;color:#333">경기당 {int(t["bp_per_game"]):,} '
+        f'<span style="color:#999;font-weight:600">· ×{t["bp_weight"]:.2f}</span></div>'
         f'<div style="font-size:11px;color:#777;margin-top:2px;white-space:nowrap">{record_text(t, short=True)}</div></div>'
         for i, (_, t) in enumerate(team_df.iloc[1:4].iterrows(), start=2))
     rows = f'<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">{rows}</div>'
-    right = (f'<div class="kcard" style="flex-direction:column;align-items:stretch;justify-content:space-between;'
-             f'gap:10px">{first}{rows}</div>')
+    right = (f'<div class="kcard" style="flex-direction:column;align-items:stretch;justify-content:center;'
+             f'gap:12px;height:auto">{first}{rows}</div>')
     # 두 카드를 한 줄(grid)에 넣어 높이를 똑같이 맞춤
     html(st, f'<div style="display:grid;grid-template-columns:3fr 2fr;gap:16px;align-items:stretch">'
-             f'{pitcher_card(top, f"{season} 혹사지수 1위", number="1")}{right}</div>')
+             f'{pitcher_card(top, f"{season} 혹사지수 1위", number="1", avatar=96)}{right}</div>')
     st.write("")
     st.subheader("혹사지수 순위")
     c1, c2, c3, c4 = st.columns([2, 2.6, 1.8, 2.2])
@@ -527,7 +593,7 @@ def page_workload():
                  alt.Tooltip("투구수:Q", title="투구 수"),
                  alt.Tooltip("가중치:O", title="최근 7일 등판"),
                  alt.Tooltip("혹사지수:Q", title="혹사지수")]), height=300)
-    st.caption("막대 색이 진할수록 최근 7일 안에 자주 등판한 상태에서 던진 경기예요.")
+    st.caption("막대 색이 진할수록 최근 7일 내 등판이 잦은 상태에서 던진 경기")
     st.dataframe(log[["등판일", "구분", "투구수", "이닝", "휴식일", "연속등판", "최근7일등판",
                       "가중치", "혹사지수", "피안타", "실점"]],
                  hide_index=True, width="stretch", **table_height("log", len(log)))
@@ -564,7 +630,7 @@ def page_season():
     if team3 != "전체 구단":
         cand = cand[cand["team_name"].str.contains(team3, regex=False)]
     if cand.empty:
-        st.warning("조건에 맞는 투수가 없어요. 검색어나 구단을 바꿔 보세요. (2시즌 이상 등판한 투수만 비교할 수 있어요)")
+        st.warning("조건에 맞는 투수 없음 · 검색어나 구단 변경 필요 (2시즌 이상 등판 투수만 비교 가능)")
         return
     pick3 = f2.selectbox(f"선수 ({len(cand)}명)", range(len(cand)), key=f"pick3_{term}_{team3}",
                          format_func=lambda i: (f"{cand.iloc[i]['player_name']}"
@@ -657,7 +723,7 @@ def page_season():
     base = alt.Chart(sea.dropna(subset=[perf])).encode(
         x=ax_x("시즌:O"), y=ax_y(f"{perf}:Q", scale=alt.Scale(zero=False, padding=20)))
     if sea["ERA"].isna().all():
-        c2.info("이 투수는 기록실 ERA가 없어요.")
+        c2.info("기록실 ERA 없음")
     else:
         show(c2, alt.layer(
             base.mark_line(color="#c9ced6", strokeWidth=3),
@@ -670,7 +736,7 @@ def page_season():
                 color=alt.Color("주구단:N", scale=team_scale, legend=None)),
         ), height=300)
     if (by_team.groupby("시즌").size() > 1).any():
-        st.caption("시즌 중 이적한 해는 막대를 구단별로 나눠 쌓았어요. ERA는 기록실 기준으로 이적 전후를 합친 시즌 전체 기록이에요.")
+        st.caption("시즌 중 이적한 해는 막대를 구단별로 나눠 표시 · ERA는 기록실 기준 이적 전후 합산 시즌 기록")
     # 단계: 그 시즌 리그 전체 기준(상·중·하위 ⅓ 경계값)에 이 선수의 시즌 합계를 대어 판정
     #       (이적한 시즌도 두 구단 기록을 합친 값으로 한 번만 판정)
     cut = q("""SELECT season_id,
@@ -705,53 +771,57 @@ def page_season():
                                 "단계": st.column_config.Column(
                                     "단계", help="그 시즌 리그 전체 투수 중 상·중·하위 ⅓")},
                  hide_index=True, width="stretch")
-    st.caption("ERA는 KBO 기록실 기준이에요. 기록이 없는 시즌은 비워 둡니다.")
+    st.caption("ERA는 KBO 기록실 기준으로 기록이 없는 시즌은 공란으로 표기")
 
 # ── ④ 팀별 혹사지수 비교 ─────────────────────────────────────────────
 def page_teams():
     st.subheader("팀별 등판 부담")
     team_df["short"] = team_df["team_name"].map(TEAM_SHORT)
 
-    def team_bar(col, title):
+    def team_bar(col, title, fmt=",", zero=True):
         # 값이 높은 구단부터 왼쪽에 (레이어 차트에서도 확실히 적용되도록 순서를 직접 지정)
         order = team_df.sort_values(col, ascending=False)["short"].tolist()
         base = alt.Chart(team_df).encode(
             x=ax_x("short:N", sort=order),
-            y=ax_y(f"{col}:Q"))
+            y=ax_y(f"{col}:Q", scale=alt.Scale(zero=zero)))
         return alt.layer(
             base.mark_bar(size=26, cornerRadiusTopLeft=5, cornerRadiusTopRight=5).encode(
                 color=alt.Color("short:N", legend=None, scale=SHORT_SCALE),
                 tooltip=[alt.Tooltip("team_name:N", title="구단"),
-                         alt.Tooltip(f"{col}:Q", title=title, format=",")]),
+                         alt.Tooltip(f"{col}:Q", title=title, format=fmt)]),
             base.mark_text(dy=-8, fontSize=11, color="#555").encode(
-                text=alt.Text(f"{col}:Q", format=",")),
+                text=alt.Text(f"{col}:Q", format=fmt)),
         )
 
     c1, c2 = st.columns(2)
-    c1.markdown("**불펜 혹사지수 (구원 등판만)**")
-    show(c1, team_bar("bullpen_workload", "불펜 혹사지수"), height=320)
-    c2.markdown("**2연투 횟수**")
-    show(c2, team_bar("back_to_back", "2연투"), height=320)
+    c1.markdown("**경기당 불펜 혹사지수** (얼마나 많이 · 구원 등판만)")
+    show(c1, team_bar("bp_per_game", "경기당 불펜 혹사지수"), height=320)
+    c2.markdown("**불펜 평균 가중치** (얼마나 연투로 몰아 썼나)")
+    show(c2, team_bar("bp_weight", "평균 가중치", fmt=".2f", zero=False), height=320)
     team_df["승무패"] = [f"{int(w)}-{int(d)}-{int(l)}" for w, d, l
                         in zip(team_df["wins"], team_df["draws"], team_df["losses"])]
-    tdf = team_df[["team_name", "final_rank", "승무패", "pitchers_used", "pitches", "bullpen_pitches",
-                   "bullpen_workload", "team_workload", "back_to_back", "three_plus"]].rename(
+    tdf = team_df[["team_name", "final_rank", "승무패", "bp_per_game", "bp_weight", "bullpen_workload",
+                   "bullpen_pitches", "back_to_back", "three_plus", "pitchers_used", "team_workload"]].rename(
         columns={"team_name": "구단", "final_rank": "정규시즌 순위", "pitchers_used": "기용 투수", "pitches": "투구 수",
                  "bullpen_pitches": "불펜 투구 수", "team_workload": "팀 혹사지수",
-                 "bullpen_workload": "불펜 혹사지수", "back_to_back": "2연투", "three_plus": "3연투+"})
+                 "bullpen_workload": "불펜 혹사지수 합계", "back_to_back": "2연투", "three_plus": "3연투+",
+                 "bp_per_game": "경기당 불펜 혹사지수", "bp_weight": "불펜 평균 가중치"})
     st.dataframe(tdf.style.map(lambda v: f"color: {TEAM_COLOR.get(v, '')}; font-weight: 600",
                                subset=["구단"]),
         column_config={c: st.column_config.NumberColumn(format="localized")
-                       for c in ["투구 수", "불펜 투구 수", "팀 혹사지수", "불펜 혹사지수"]}
+                       for c in ["불펜 투구 수", "팀 혹사지수", "불펜 혹사지수 합계", "경기당 불펜 혹사지수"]}
+                      | {"불펜 평균 가중치": st.column_config.NumberColumn(format="×%.2f",
+                                                                   help="불펜 혹사지수 ÷ 불펜 투구 수")}
                       | {"정규시즌 순위": st.column_config.NumberColumn(format="%d위"),
                          "승무패": st.column_config.Column("승-무-패")},
         hide_index=True, width="stretch")
 
     c1, c2 = st.columns([3, 2])
-    c1.markdown("**시즌별 불펜 혹사지수 추이**")
+    c1.markdown("**시즌별 경기당 불펜 혹사지수 추이**")
     focus = c2.selectbox("강조할 구단", ["(없음)"] + list(TEAM_COLOR), key="focus")
     trend = q("""SELECT season_id, t.team_name,
-                        SUM(CASE WHEN appearance_type = '구원' THEN workload_index END) AS v
+                        ROUND(SUM(CASE WHEN appearance_type = '구원' THEN workload_index END) * 1.0
+                              / COUNT(DISTINCT game_id), 0) AS v
                  FROM V_APPEARANCE_WORKLOAD JOIN TEAM t USING (team_id)
                  GROUP BY season_id, t.team_name""")
     trend["시즌"] = trend["season_id"].astype(str)
@@ -759,18 +829,18 @@ def page_teams():
     trend["focus"] = (trend["team_name"] == focus) | (focus == "(없음)")
     show(st, alt.Chart(trend).mark_line(point=alt.OverlayMarkDef(filled=True, size=70)).encode(
         x=ax_x("시즌:O"),
-        y=ax_y("v:Q", "불펜 혹사지수", scale=alt.Scale(zero=False)),
+        y=ax_y("v:Q", "경기당 불펜 혹사지수", scale=alt.Scale(zero=False)),
         color=alt.Color("short:N", title=None, scale=SHORT_SCALE,
                         legend=alt.Legend(orient="right")),
         opacity=alt.condition("datum.focus", alt.value(1), alt.value(0.15)),
         strokeWidth=alt.condition("datum.focus", alt.value(3.5), alt.value(1.5)),
         tooltip=[alt.Tooltip("team_name:N", title="구단"), alt.Tooltip("시즌:O", title="시즌"),
-                 alt.Tooltip("v:Q", title="불펜 혹사지수", format=",")]), height=360)
+                 alt.Tooltip("v:Q", title="경기당 불펜 혹사지수", format=",")]), height=360)
 
 # ── ⑤ 두 투수 비교 ───────────────────────────────────────────────────
 def page_compare():
     st.subheader("두 투수 비교")
-    st.caption("평균자책점만으로는 보이지 않는 등판 부담을 나란히 비교해요.")
+    st.caption("평균자책점만으로 보이지 않는 등판 부담 비교")
     pool = summary.sort_values("season_workload", ascending=False).reset_index(drop=True)
     c1, c2 = st.columns(2)
     ra = search_pitcher(c1, "A", pool, 0, "투수 A")
@@ -781,6 +851,8 @@ def page_compare():
     def facts(r):
         return {"구단 / 보직": f"{r['team_name']} / {r['role']}",
                 "ERA": "-" if pd.isna(r["era_official"]) else f"{r['era_official']:.2f}",
+                "승 – 패 / 홀드 / 세이브": (f"{int(r['w_off'])}승 {int(r['l_off'])}패 / {int(r['h_off'])}홀드 / "
+                                           f"{int(r['s_off'])}세이브") if pd.notna(r.get("w_off")) else "-",
                 "피안타율": "-" if pd.isna(r["opp_avg"]) else f"{r['opp_avg']:.3f}".lstrip("0"),
                 "등판 경기 수": f"{int(r['games'])}경기",
                 "투구 이닝": f"{r['innings_text']}이닝",
