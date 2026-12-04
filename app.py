@@ -52,8 +52,13 @@ def show(target, chart, height=300):
 st.set_page_config(page_title="REDLINE PITCHER · 레드라인 피처", page_icon="⚾", layout="wide")
 
 
-@st.cache_data
 def q(sql, params=()):
+    # DB 파일을 바꾸면(수정 시각 변경) 저장해 둔 조회 결과를 버리고 새로 읽음
+    return _q(sql, params, Path(DB_PATH).stat().st_mtime)
+
+
+@st.cache_data
+def _q(sql, params, db_mtime):
     with sqlite3.connect(DB_PATH) as con:
         return pd.read_sql_query(sql, con, params=params)
 
@@ -86,7 +91,7 @@ def pitcher_label(r):
 def search_box(col, label, key, placeholder="선수명 입력"):
     """선수명 입력칸 + 오른쪽 [검색] 버튼. 버튼을 누르거나 Enter를 치면 검색어가 적용됨"""
     with col.form(f"form_{key}", border=False):
-        a, b = st.columns([5, 1], vertical_alignment="bottom")
+        a, b = st.columns([3.4, 1.2], vertical_alignment="bottom")
         term = a.text_input(label, key=key, placeholder=placeholder)
         b.form_submit_button("검색", icon=":material/search:")
     return (term or "").strip()
@@ -142,7 +147,17 @@ header[data-testid="stHeader"]{height:2.5rem;background:transparent}
 .prof .info{flex:1;padding-top:14px;min-width:0}
 .prof .nm{font-size:27px;font-weight:800;line-height:1.2;color:#222}
 .prof .sub{font-size:14px;color:#666;margin:3px 0 12px}
-.prof .kgrid{grid-template-columns:repeat(5,minmax(max-content,1fr));gap:8px 22px;justify-content:start}
+.prof .kgrid{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 16px}   /* 1줄 부담 · 2줄 성적 */
+.prof .kgrid .v{white-space:nowrap}
+.cardrow{display:grid;gap:16px;align-items:stretch}
+@media (max-width:1250px){.cardrow:not(.keep){grid-template-columns:1fr !important}}
+.keep .kgrid{gap:8px 16px;grid-template-columns:repeat(5,max-content)}
+.keep .kgrid .k{font-size:12px;white-space:nowrap}.keep .kgrid .v{font-size:17px}
+.tight .kgrid{gap:8px 11px}
+.seasonprof .sub{line-height:1.7}
+.teamrow .prof .nm{font-size:24px}.teamrow .prof .sub{font-size:13px}
+.teamrow .kgrid{grid-template-columns:repeat(5,minmax(0,1fr));gap:8px 14px}
+.teamrow .kgrid .k{font-size:12px}.teamrow .kgrid .v{font-size:16px;line-height:1.35}.tight .prof .row{gap:12px;padding:0 14px 12px}
 .prof .kgrid .k{font-size:13px}.prof .kgrid .v{font-size:19px}
 .pcard .body{display:flex;gap:18px;align-items:center;padding:12px 18px;flex:1}
 .pcard .kgrid{grid-template-columns:repeat(4,max-content);gap:6px 34px;justify-content:start}
@@ -287,7 +302,7 @@ def pitcher_card(r, title="", number="", tired=None, accent=False, avatar=104):
     # 1줄 = 부담, 2줄 = 성적
     items = [("혹사지수", f'<span style="color:{lv}">{int(r["season_workload"]):,}</span>'),
              ("평균 가중치", f"×{r['avg_weight']:.2f}"),
-             ("2연투 / 3연투+", f"{int(r['back_to_back'])} / {int(r['three_plus'])}"),
+             ("2연투/3연투+", f"{int(r['back_to_back'])} / {int(r['three_plus'])}"),
              ("등판", f"{int(r['games'])}경기"), ("투구 수", f"{int(r['pitches']):,}"),
              ("ERA", era), ("승 – 패", f"{n('w_off')}승 {n('l_off')}패"),
              ("홀드", n("h_off")), ("세이브", n("s_off")), ("이닝", r["innings_text"])]
@@ -328,11 +343,11 @@ with h_help.popover("혹사지수란?"):
 
 # ② 이름 + 제목
 html(st, '<div style="margin:6px 0 12px">'
-         '<div style="font-size:13px;font-weight:800;letter-spacing:.2em;color:#d62828">'
+         '<div style="font-size:15px;font-weight:800;letter-spacing:.18em;color:#d62828">'
          'REDLINE PITCHER <span style="letter-spacing:.05em">· 레드라인 피처</span></div>'
-         f'<div style="font-size:30px;font-weight:800;line-height:1.35;color:#1f2430">'
+         f'<div style="font-size:34px;font-weight:800;line-height:1.3;color:#1f2430;margin-top:2px">'
          f'{season} KBO 투수 등판 부담 추적</div>'
-         '<div style="width:56px;height:4px;border-radius:2px;background:#d62828;margin-top:6px"></div>'
+         '<div style="width:64px;height:5px;border-radius:3px;background:#d62828;margin-top:8px"></div>'
          '</div>')
 
 # ③ 기능 메뉴
@@ -352,12 +367,20 @@ summary["player_name"] = [n if pd.isna(b) else f"{n} #{b}"              # 동명
 summary["role"] = role_of(summary)
 summary["level"] = summary["workload_level"].map(LEVEL_ICON)
 summary["avg_weight"] = (summary["season_workload"] / summary["pitches"]).round(2)
+summary["avg_pitches"] = (summary["pitches"] / summary["games"]).round(2)   # 등판당 투구 수 (소수 둘째 자리)
 _whs = q("""SELECT ps.player_id, SUM(o.wins_official) AS w_off, SUM(o.losses_official) AS l_off,
                    SUM(o.holds_official) AS h_off,
                    SUM(o.saves_official) AS s_off
             FROM SEASON_STATS_OFFICIAL o JOIN PLAYER_SEASON ps USING (player_season_id)
             WHERE ps.season_id = ? GROUP BY ps.player_id""", (season,))
 summary = summary.merge(_whs, on="player_id", how="left")
+# 비율 지표 (투구 데이터): 이닝당 출루 · 9이닝당 삼진 · 9이닝당 볼넷·사구
+_rate = q("""SELECT player_season_id,
+                    ROUND((SUM(hits_allowed) + SUM(walks_hbp)) * 3.0 / NULLIF(SUM(outs_recorded), 0), 2) AS onbase_ip,
+                    ROUND(SUM(strikeouts) * 27.0 / NULLIF(SUM(outs_recorded), 0), 2) AS k9,
+                    ROUND(SUM(walks_hbp) * 27.0 / NULLIF(SUM(outs_recorded), 0), 2) AS bb9
+             FROM V_APPEARANCE_WORKLOAD WHERE season_id = ? GROUP BY player_season_id""", (season,))
+summary = summary.merge(_rate, on="player_season_id", how="left")
 MAX_W = int(summary["season_workload"].max())
 
 team_df = q("SELECT * FROM V_TEAM_SEASON_SUMMARY WHERE season_id = ?", (season,))
@@ -378,6 +401,10 @@ team_df["bp_per_game"] = (team_df["bullpen_workload"] / team_df["games_played"])
 team_df["bp_weight"] = (team_df["bullpen_workload"] / team_df["bullpen_pitches"]).round(2)  # 평균 가중치 (연투 강도)
 
 
+# 구단 목록 순서: 가나다순 (영문 구단명이 먼저 · 시즌과 관계없이 항상 같은 순서)
+TEAM_ORDER = sorted(TEAM_COLOR)
+
+
 def record_text(t, short=False):
     """정규시즌 순위 + 승무패 표기"""
     if pd.isna(t["final_rank"]):
@@ -391,7 +418,10 @@ SUMMARY_COLS = {
     "player_name": "투수", "team_name": "구단", "role": "보직", "games": "경기",
     "starts": "선발", "innings_text": "이닝", "pitches": "투구 수", "avg_pitches": "등판당 투구",
     "back_to_back": "2연투", "three_plus": "3연투+", "season_workload": "혹사지수",
-    "avg_weight": "평균 가중치", "level": "단계", "era_official": "ERA", "opp_avg": "피안타율",
+    "avg_weight": "평균 가중치", "level": "단계",
+    # ↑ 부담 지표 / ↓ 성적 지표
+    "era_official": "ERA", "w_off": "승", "l_off": "패", "h_off": "홀드", "s_off": "세이브",
+    "opp_avg": "피안타율", "onbase_ip": "이닝당 출루", "k9": "9이닝당 삼진", "bb9": "9이닝당 볼넷·사구",
 }
 try:   # 칸 정렬 옵션(alignment)이 있는 Streamlit 버전인지 확인
     ALIGN_OK = "alignment" in inspect.signature(st.column_config.Column).parameters
@@ -407,6 +437,14 @@ COL_CFG = {
                                             help="혹사지수 ÷ 투구 수"),
     "피안타율": st.column_config.NumberColumn("피안타율", format="%.3f"),
     "ERA": st.column_config.NumberColumn("ERA", format="%.2f", help="평균자책점 · KBO 기록실 기준"),
+    "등판당 투구": st.column_config.NumberColumn("등판당 투구", format="%.2f", help="투구 수 ÷ 등판 수"),
+    **{c: st.column_config.NumberColumn(c, format="%d", help="KBO 기록실 시즌 기록")
+       for c in ["승", "패", "홀드", "세이브"]},
+    "이닝당 출루": st.column_config.NumberColumn(
+        "이닝당 출루", format="%.2f", help="(피안타 + 볼넷 + 사구) ÷ 이닝 · WHIP과 비슷하지만 사구 포함"),
+    "9이닝당 삼진": st.column_config.NumberColumn("9이닝당 삼진", format="%.2f"),
+    "9이닝당 볼넷·사구": st.column_config.NumberColumn(
+        "9이닝당 볼넷·사구", format="%.2f", help="데이터에서 볼넷과 몸에 맞는 공이 합쳐져 있음"),
     "단계": st.column_config.Column("단계", help="시즌 혹사지수 상·중·하위 ⅓ · 오름차순 정렬 시 낮음부터 (같은 단계는 혹사지수 낮은 순)"),
 }
 
@@ -438,7 +476,7 @@ def table_height(key, n_rows):
     return {"height": min(rows, n_rows) * 35 + 40}
 
 
-def show_table(df, cols, extra=None, key="tbl"):
+def show_table(df, cols, extra=None, key="tbl", note=None):
     out = df[cols].rename(columns=SUMMARY_COLS)
     labels = out["단계"].copy() if "단계" in out else None
     if labels is not None and "혹사지수" in out:
@@ -466,8 +504,10 @@ def show_table(df, cols, extra=None, key="tbl"):
             lambda col: [f"color: {LEVEL_FG.get(labels.loc[i], '')}; "
                          f"background-color: {LEVEL_BG.get(labels.loc[i], '')}; font-weight: 700"
                          for i in col.index], subset=["혹사지수"])
-    st.dataframe(styled, column_config=COL_CFG | (extra or {}), hide_index=True, width="stretch",
-                 **table_height(key, len(out)))
+    h = table_height(key, len(out))          # 표 길이 버튼 → 안내 문구 → 표 순서
+    if note:
+        st.caption(note)
+    st.dataframe(styled, column_config=COL_CFG | (extra or {}), hide_index=True, width="stretch", **h)
 
 
 # ── 시즌 요약판 ──────────────────────────────────────────────────────
@@ -475,7 +515,7 @@ def show_table(df, cols, extra=None, key="tbl"):
 
 # ── ① 구단별 투수 현황 ───────────────────────────────────────────────
 def page_team():
-    teams = q("SELECT team_id, team_name FROM TEAM ORDER BY team_name")
+    teams = pd.DataFrame({"team_name": TEAM_ORDER})   # 가나다순
     c1, c2, c3 = st.columns([2, 2, 3])
     team = c1.selectbox("구단", teams["team_name"], key="team")
     role = c2.radio("보직", ["전체", "선발", "구원"], horizontal=True, key="role1",
@@ -488,7 +528,6 @@ def page_team():
     t_color = TEAM_COLOR.get(team, "#888")
     team_all = summary[summary["team_name"] == team]
     top_t = team_all.sort_values("season_workload", ascending=False).iloc[0]   # 구단 내 혹사지수 1위
-    ca, cb = st.columns([2, 3])
     # 팀 성적: 순위·승무패는 경기 결과(V_TEAM_STANDINGS), ERA·홀드·세이브는 기록실 투수 기록 합계
     rec = q("""SELECT SUM(o.saves_official) AS sv, SUM(o.holds_official) AS hld,
                       SUM(o.earned_runs_official) AS er, SUM(o.outs_official) AS outs
@@ -498,20 +537,26 @@ def page_team():
     st_row = team_df[team_df["team_name"] == team].iloc[0]
     team_era = "—" if not rec["outs"] else f"{rec['er'] * 27 / rec['outs']:.2f}"
     rank_txt = "—" if pd.isna(st_row["final_rank"]) else f"{int(st_row['final_rank'])}위"
-    grid = stat_grid([("정규시즌 순위", rank_txt),
-                      ("승 – 무 – 패", f"{int(st_row['wins'])}승 {int(st_row['draws'])}무 {int(st_row['losses'])}패"),
-                      ("팀 ERA", team_era), ("홀드", f"{int(rec['hld'] or 0)}"),
+    # 순위·승무패는 이름 아래 한 줄로 → 두 카드의 기록 줄(제목/값) 높이가 똑같이 맞음
+    bp_row = team_df[team_df["team_name"] == team].iloc[0]
+    grid = stat_grid([("팀 ERA", team_era), ("홀드", f"{int(rec['hld'] or 0)}"),
                       ("세이브", f"{int(rec['sv'] or 0)}"),
-                      ("2연투", f"{int(team_all['back_to_back'].sum())}회")]).replace(
-        "repeat(4,auto)", "repeat(3,auto)")
-    html(ca, profile_card(t_color, f"{season} 시즌 팀 투수 성적", team_badge(team, 64),
-                          f'<span style="color:{t_color}">{team}</span>', "",
-                          grid.replace("repeat(3,auto)", "repeat(3,max-content)")
-                          .replace('class="kgrid"', 'class="kgrid" style="gap:6px 30px;grid-template-columns:repeat(3,max-content)"'), av_w=64))
-    html(cb, pitcher_card(top_t, f"{team} 혹사지수 1위", tired=True))   # 구단 1위도 >< 얼굴
-    st.caption("순위·승무패는 경기 최종 점수로 계산 · 팀 ERA·홀드·세이브는 KBO 기록실 투수 개인 기록 합계 "
-               "(시즌 중 이적 투수는 시즌 전체 기록이 마지막 소속 구단에 합산)")
-    show_table(df, list(SUMMARY_COLS), key="team")
+                      ("2연투", f"{int(team_all['back_to_back'].sum())}회"),
+                      ("등판 투수", f"{len(team_all)}명"),
+                      ("경기당 불펜", f"{int(bp_row['bp_per_game']):,}")])
+    rec_line = (f'<b style="color:#333">정규시즌 {rank_txt}</b> · '
+                f"{int(st_row['wins'])}승 {int(st_row['draws'])}무 {int(st_row['losses'])}패")
+    left = profile_card(t_color, f"{season} 시즌 팀 투수 성적", team_badge(team, 64),
+                        f'<span style="color:{t_color}">{team}</span>', rec_line,
+                        grid.replace('class="kgrid"', 'class="kgrid" style="grid-template-columns:repeat(3,minmax(0,1fr))"'),
+                        av_w=64)
+    # 두 카드를 한 줄(grid)에 넣어 높이를 똑같이 맞춤 · 구단 1위도 >< 얼굴
+    html(st, f'<div class="cardrow keep teamrow" style="grid-template-columns:1fr 1.5fr">'
+             f'{left}{pitcher_card(top_t, f"{team} 혹사지수 1위", tired=True)}</div>')
+    st.write("")
+    show_table(df, list(SUMMARY_COLS), key="team",
+               note="순위·승무패는 경기 최종 점수로 계산 · 팀 ERA·홀드·세이브는 KBO 기록실 투수 개인 기록 합계 "
+                    "(시즌 중 이적 투수는 시즌 전체 기록이 마지막 소속 구단에 합산)")
 
 # ── ② 투수 혹사지수 ──────────────────────────────────────────────────
 def page_workload():
@@ -542,7 +587,7 @@ def page_workload():
     right = (f'<div class="kcard" style="flex-direction:column;align-items:stretch;justify-content:center;'
              f'gap:12px;height:auto">{first}{rows}</div>')
     # 두 카드를 한 줄(grid)에 넣어 높이를 똑같이 맞춤
-    html(st, f'<div style="display:grid;grid-template-columns:3fr 2fr;gap:16px;align-items:stretch">'
+    html(st, f'<div class="cardrow keep" style="grid-template-columns:1.45fr 1fr">'
              f'{pitcher_card(top, f"{season} 혹사지수 1위", number="1", avatar=96)}{right}</div>')
     st.write("")
     st.subheader("혹사지수 순위")
@@ -565,10 +610,23 @@ def page_workload():
 
     st.divider()
     st.subheader("투수별 등판 일지")
-    opts = summary.sort_values("season_workload", ascending=False)
-    pick = st.selectbox("투수 선택 (입력해서 검색 가능)", range(len(opts)), key="pick2",
-                        format_func=lambda i: pitcher_label(opts.iloc[i]))
-    row = opts.iloc[pick]
+    opts = summary.sort_values("season_workload", ascending=False)   # 혹사지수 순 (순위 계산용 전체 목록)
+    # 검색 박스 → 구단 선택 → 투수 선택 (시즌별 성적 비교와 같은 방식)
+    term = search_box(st, "선수 검색", "q_log", "선수명 입력 (예: 류현진)")
+    f1, f2 = st.columns([1, 2])
+    team2 = f1.selectbox("구단", ["전체 구단"] + TEAM_ORDER, key="team_log")
+    cand = opts
+    if term:
+        cand = cand[cand["player_name"].str.contains(term, regex=False)]
+    if team2 != "전체 구단":
+        cand = cand[cand["team_name"] == team2]
+    if cand.empty:
+        st.warning("조건에 맞는 투수 없음 · 검색어나 구단 변경 필요")
+        return
+    pick = f2.selectbox(f"투수 ({len(cand)}명 · 혹사지수 높은 순)", range(len(cand)),
+                        key=f"pick2_{term}_{team2}",
+                        format_func=lambda i: pitcher_label(cand.iloc[i]))
+    row = cand.iloc[pick]
     log = q("""SELECT game_date AS 등판일, appearance_type AS 구분, pitch_count AS 투구수,
                       outs_recorded, rest_days AS 휴식일, consecutive_days AS 연속등판,
                       days_last7 AS 최근7일등판, workload_weight AS 가중치,
@@ -610,7 +668,7 @@ def page_season():
                        COUNT(DISTINCT ps.season_id) AS n_seasons
                 FROM PLAYER p JOIN PLAYER_SEASON ps USING (player_id)
                 JOIN TEAM t USING (team_id)
-                GROUP BY p.player_id HAVING n_seasons >= 2 ORDER BY p.player_name""")
+                GROUP BY p.player_id ORDER BY p.player_name""")   # 한 시즌만 뛴 투수도 포함
     # 소속 구단 흐름은 '처음 등판한 날짜' 순서로 (GROUP_CONCAT은 순서가 보장되지 않음)
     first_day = q("""SELECT player_id, t.team_name, MIN(game_date) AS d
                      FROM V_APPEARANCE_WORKLOAD JOIN TEAM t USING (team_id)
@@ -621,7 +679,7 @@ def page_season():
     # 검색 박스 → 구단 선택 → 선수 선택 (검색어·구단으로 목록을 좁힘)
     term = search_box(st, "선수 검색", "q_season", "선수명 입력 (예: 류현진)")
     f1, f2 = st.columns([1, 2])
-    team_opts = ["전체 구단"] + list(TEAM_COLOR)
+    team_opts = ["전체 구단"] + TEAM_ORDER
     team3 = f1.selectbox("구단", team_opts, key="team3",
                          help="그 구단에서 뛴 적이 있는 투수 (이적 선수 포함)")
     cand = allp
@@ -630,14 +688,16 @@ def page_season():
     if team3 != "전체 구단":
         cand = cand[cand["team_name"].str.contains(team3, regex=False)]
     if cand.empty:
-        st.warning("조건에 맞는 투수 없음 · 검색어나 구단 변경 필요 (2시즌 이상 등판 투수만 비교 가능)")
+        st.warning("조건에 맞는 투수 없음 · 검색어나 구단 변경 필요")
         return
+    def season_label(i):
+        r = cand.iloc[i]
+        bn = "" if pd.isna(r["bn"]) else f" #{r['bn']}"
+        span = f"{r['first_s']}" if r["first_s"] == r["last_s"] else f"{r['first_s']}–{r['last_s']}"
+        return f"{r['player_name']}{bn} · {r['team_name'].replace(',', '→')} · {span}"
+
     pick3 = f2.selectbox(f"선수 ({len(cand)}명)", range(len(cand)), key=f"pick3_{term}_{team3}",
-                         format_func=lambda i: (f"{cand.iloc[i]['player_name']}"
-                                                + ("" if pd.isna(cand.iloc[i]['bn']) else f" #{cand.iloc[i]['bn']}")
-                                                + " · "
-                                                f"{cand.iloc[i]['team_name'].replace(',', '→')} · "
-                                                f"{cand.iloc[i]['first_s']}–{cand.iloc[i]['last_s']}"))
+                         format_func=season_label)
     pid = cand.iloc[pick3]["player_id"]
     sea = q("""SELECT w.season_id AS 시즌,
                       (SELECT GROUP_CONCAT(team_name, ',') FROM (
@@ -649,12 +709,18 @@ def page_season():
                       SUM(w.pitch_count) AS 투구수, SUM(w.outs_recorded) AS outs,
                       SUM(w.workload_index) AS 혹사지수,
                       COUNT(DISTINCT CASE WHEN w.consecutive_days = 2 THEN w.game_date END) AS "2연투",
-                      ROUND(SUM(w.hits_allowed) * 1.0 / NULLIF(SUM(w.at_bats), 0), 3) AS 피안타율
+                      ROUND(SUM(w.hits_allowed) * 1.0 / NULLIF(SUM(w.at_bats), 0), 3) AS 피안타율,
+                      ROUND(SUM(w.strikeouts) * 27.0 / NULLIF(SUM(w.outs_recorded), 0), 2) AS "9이닝당 삼진",
+                      ROUND(SUM(w.walks_hbp) * 27.0 / NULLIF(SUM(w.outs_recorded), 0), 2) AS "9이닝당 볼넷·사구",
+                      ROUND((SUM(w.hits_allowed) + SUM(w.walks_hbp)) * 3.0 / NULLIF(SUM(w.outs_recorded), 0), 2)
+                        AS "이닝당 출루"
                FROM V_APPEARANCE_WORKLOAD w JOIN TEAM t USING (team_id)
                WHERE w.player_id = ? GROUP BY w.season_id ORDER BY w.season_id""", (pid,))
     era = q("""SELECT ps.season_id AS 시즌,
                       ROUND(SUM(o.earned_runs_official) * 27.0 / NULLIF(SUM(o.outs_official), 0), 2)
-                        AS ERA
+                        AS ERA,
+                      SUM(o.wins_official) AS 승, SUM(o.losses_official) AS 패,
+                      SUM(o.holds_official) AS 홀드, SUM(o.saves_official) AS 세이브
                FROM SEASON_STATS_OFFICIAL o JOIN PLAYER_SEASON ps USING (player_season_id)
                WHERE ps.player_id = ? GROUP BY ps.season_id""", (pid,))
     sea = sea.merge(era, on="시즌", how="left")
@@ -691,16 +757,26 @@ def page_season():
         for t in me["team_name"].split(",")))
     badge = (f' · <span class="klvl" style="background:#fde2e1">🔴 {", ".join(map(str, tops))} 시즌 혹사지수 1위</span>'
              if len(tops) else "")
-    items = [("시즌", f"{len(sea)}시즌 ({sea['시즌'].iloc[0]}–{sea['시즌'].iloc[-1]})"),
+    span = (sea["시즌"].iloc[0] if len(sea) == 1 else f"{sea['시즌'].iloc[0]}–{sea['시즌'].iloc[-1]}")
+    items = [("시즌", f"{len(sea)}시즌 ({span})"),
              ("통산 ERA", car_era), ("등판", f"{int(sea['경기'].sum())}경기"),
              ("이닝", f"{outs_all // 3}{['', ' 1/3', ' 2/3'][outs_all % 3]}"),
              ("투구 수", f"{int(sea['투구수'].sum()):,}"),
              ("누적 혹사지수", f"{int(sea['혹사지수'].sum()):,}"),
              ("최고 혹사 시즌", f"{best['시즌']} ({int(best['혹사지수']):,})"),
              ("2연투", f"{int(sea['2연투'].sum())}회")]
-    html(st, f'<div class="kcard">{pitcher_svg(TEAM_COLOR.get(last_team, "#888"), tired=len(tops) > 0)}'
-             f'<div style="flex:1"><div class="ttl">선수 프로필 · 데이터 기간 통산</div>'
-             f'<div class="nm">{name}</div><div class="sub">{flow}{badge}</div>{stat_grid(items)}</div></div>')
+    # 다른 화면과 같은 프로필 카드: 팀 색 띠 + 아바타·이름 위쪽 정렬
+    # 프로필 카드: [사진] [이름·소속] [기록 표] 가로 배치
+    pcol = TEAM_COLOR.get(last_team, "#888")
+    grid_html = stat_grid(items).replace('class="kgrid"',
+                                         'class="kgrid" style="grid-template-columns:repeat(4,max-content);gap:8px 34px"')
+    html(st, f'<div class="prof seasonprof"><div class="top" style="background:{pcol};padding-left:18px">'
+             f'선수 프로필 · 데이터 기간 통산</div><div class="row" style="align-items:flex-start">'
+             f'<div class="av">{pitcher_svg(pcol, tired=len(tops) > 0)}</div>'
+             f'<div class="info" style="flex:0 0 auto;max-width:260px"><div class="nm">{name}</div>'
+             f'<div class="sub">{flow}{badge}</div></div>'
+             f'<div style="flex:1;padding-top:14px;border-left:1px solid #f0f0f0;padding-left:24px">{grid_html}</div>'
+             f'</div></div>')
     st.write("")
 
     c1, c2 = st.columns(2)
@@ -747,8 +823,11 @@ def page_season():
     sea = sea.merge(cut[["시즌", "mid", "high"]], on="시즌", how="left")
     sea["단계"] = [LEVEL_ICON["높음"] if w >= h else LEVEL_ICON["보통"] if w >= m else LEVEL_ICON["낮음"]
                  for w, m, h in zip(sea["혹사지수"], sea["mid"], sea["high"])]
-    tbl = sea[["시즌", "구단", "경기", "선발", "이닝", "투구수", "2연투", "혹사지수", "단계",
-               "ERA", "피안타율"]].copy()
+    sea["평균 가중치"] = (sea["혹사지수"] / sea["투구수"]).round(2)
+    # 왼쪽 = 부담 지표, 오른쪽 = 성적 지표
+    tbl = sea[["시즌", "구단", "경기", "선발", "이닝", "투구수", "2연투", "혹사지수", "단계", "평균 가중치",
+               "ERA", "승", "패", "홀드", "세이브", "피안타율", "이닝당 출루", "9이닝당 삼진",
+               "9이닝당 볼넷·사구"]].copy()
     tbl["구단"] = tbl["구단"].str.replace(",", " → ")
     lv = tbl["단계"]
     # 막대 길이 기준 = 2023~2026 전체 시즌 중 최고 혹사지수 → 시즌끼리 길이 비교 가능
@@ -768,10 +847,18 @@ def page_season():
                                 "투구수": st.column_config.NumberColumn(format="localized"),
                                 "ERA": st.column_config.NumberColumn(format="%.2f"),
                                 "피안타율": st.column_config.NumberColumn(format="%.3f"),
+                                "평균 가중치": st.column_config.NumberColumn(format="×%.2f",
+                                                                        help="혹사지수 ÷ 투구 수 (연투로 몰아 던진 정도)"),
+                                "이닝당 출루": st.column_config.NumberColumn(
+                                    format="%.2f", help="(피안타 + 볼넷 + 사구) ÷ 이닝 · WHIP과 비슷하지만 사구 포함"),
+                                "9이닝당 삼진": st.column_config.NumberColumn(format="%.2f"),
+                                "9이닝당 볼넷·사구": st.column_config.NumberColumn(
+                                    format="%.2f", help="데이터에서 볼넷과 몸에 맞는 공이 합쳐져 있음"),
                                 "단계": st.column_config.Column(
                                     "단계", help="그 시즌 리그 전체 투수 중 상·중·하위 ⅓")},
                  hide_index=True, width="stretch")
-    st.caption("ERA는 KBO 기록실 기준으로 기록이 없는 시즌은 공란으로 표기")
+    st.caption("ERA·승·패·홀드·세이브는 KBO 기록실 기준으로 기록이 없는 시즌은 공란으로 표기 · "
+               "나머지 지표는 투구 데이터로 계산")
 
 # ── ④ 팀별 혹사지수 비교 ─────────────────────────────────────────────
 def page_teams():
@@ -818,7 +905,7 @@ def page_teams():
 
     c1, c2 = st.columns([3, 2])
     c1.markdown("**시즌별 경기당 불펜 혹사지수 추이**")
-    focus = c2.selectbox("강조할 구단", ["(없음)"] + list(TEAM_COLOR), key="focus")
+    focus = c2.selectbox("강조할 구단", ["(없음)"] + TEAM_ORDER, key="focus")
     trend = q("""SELECT season_id, t.team_name,
                         ROUND(SUM(CASE WHEN appearance_type = '구원' THEN workload_index END) * 1.0
                               / COUNT(DISTINCT game_id), 0) AS v
@@ -845,8 +932,10 @@ def page_compare():
     c1, c2 = st.columns(2)
     ra = search_pitcher(c1, "A", pool, 0, "투수 A")
     rb = search_pitcher(c2, "B", pool, 1, "투수 B")
-    html(c1, pitcher_card(ra, "투수 A", number="A"))
-    html(c2, pitcher_card(rb, "투수 B", number="B"))
+    # 두 카드 항상 나란히 (노트북 폭에서도 칸이 넘치지 않게 촘촘히)
+    html(st, f'<div class="cardrow keep tight" style="grid-template-columns:1fr 1fr">'
+             f'{pitcher_card(ra, "투수 A", number="A", avatar=84)}'
+             f'{pitcher_card(rb, "투수 B", number="B", avatar=84)}</div>')
 
     def facts(r):
         return {"구단 / 보직": f"{r['team_name']} / {r['role']}",
@@ -854,10 +943,13 @@ def page_compare():
                 "승 – 패 / 홀드 / 세이브": (f"{int(r['w_off'])}승 {int(r['l_off'])}패 / {int(r['h_off'])}홀드 / "
                                            f"{int(r['s_off'])}세이브") if pd.notna(r.get("w_off")) else "-",
                 "피안타율": "-" if pd.isna(r["opp_avg"]) else f"{r['opp_avg']:.3f}".lstrip("0"),
+                "이닝당 출루 (피안타+볼넷+사구)": "-" if pd.isna(r["onbase_ip"]) else f"{r['onbase_ip']:.2f}",
+                "9이닝당 삼진": "-" if pd.isna(r["k9"]) else f"{r['k9']:.2f}",
+                "9이닝당 볼넷·사구": "-" if pd.isna(r["bb9"]) else f"{r['bb9']:.2f}",
                 "등판 경기 수": f"{int(r['games'])}경기",
                 "투구 이닝": f"{r['innings_text']}이닝",
                 "누적 투구 수": f"{int(r['pitches']):,}구",
-                "등판당 평균 투구 수": f"{r['avg_pitches']:.1f}구",
+                "등판당 평균 투구 수": f"{r['avg_pitches']:.2f}구",
                 "2연투": f"{int(r['back_to_back'])}회",
                 "3연투 이상": f"{int(r['three_plus'])}회",
                 "평균 가중치": f"×{r['avg_weight']:.2f}",
