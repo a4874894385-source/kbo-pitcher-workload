@@ -144,14 +144,22 @@ def write_db(df, app):
                     [(t, TEAM_NAMES.get(t, t)) for t in teams])
 
     games = df.groupby("game_pk").first().reset_index()
+    # 최종 점수: 경기 마지막 투구 후 점수 (점수는 줄지 않으므로 최댓값)
+    score = df.groupby("game_pk")[["post_home_score", "post_away_score"]].max()
+    games["home_score"] = games["game_pk"].map(score["post_home_score"]).astype(int)
+    games["away_score"] = games["game_pk"].map(score["post_away_score"]).astype(int)
     games["season_id"] = games["game_date"].str[:4].astype(int)
     games["game_number"] = games["game_pk"].str[12].astype(int).clip(lower=1)
     con.executemany("INSERT INTO SEASON VALUES (?,?)",
                     [(int(s), int(s)) for s in sorted(games.season_id.unique())])
     con.executemany(
-        "INSERT INTO GAME (game_id, game_date, season_id, home_team_id, away_team_id, game_number) "
-        "VALUES (?,?,?,?,?,?)",
-        rows(games[["game_pk", "game_date", "season_id", "home_team", "away_team", "game_number"]]))
+        "INSERT INTO GAME (game_id, game_date, season_id, home_team_id, away_team_id, game_number, "
+        "home_score, away_score) VALUES (?,?,?,?,?,?,?,?)",
+        rows(games[["game_pk", "game_date", "season_id", "home_team", "away_team", "game_number",
+                    "home_score", "away_score"]]))
+    # 동률 순위 결정 (정규시즌 기록에 없는 순위 결정전 결과, 수동 입력)
+    con.executemany("INSERT INTO STANDINGS_TIEBREAK VALUES (?,?,?,?)",
+                    [(2024, "KT", 5, "5위 결정전 승"), (2024, "SK", 6, "5위 결정전 패")])
 
     # 선수: 가장 많이 쓰인 이름
     names = (app.groupby("pitcher")["pitcher_name"]

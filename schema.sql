@@ -14,6 +14,8 @@
 --      + batters_faced, walks_hbp, strikeouts 추가
 --   4. 선수 ID를 [A]의 투수 ID로 사용 (동명이인 구분)
 --   5. 공식 시즌 기록을 별도 테이블 SEASON_STATS_OFFICIAL로 분리 (출처 구분)
+--   9. GAME에 최종 점수 추가 + V_TEAM_STANDINGS(정규시즌 순위) + STANDINGS_TIEBREAK
+--      (팀 승패는 투수 개인 승패 합계가 아니라 경기 결과로 계산: 이적 투수 기록 쏠림 방지)
 --   8. SEASON_STATS_OFFICIAL에 승·패·세이브·홀드 추가 (기록실 수동 전사, 팀 성적 합계용)
 --   7. PLAYER_SEASON.back_number: 같은 구단·시즌 동명이인 구분용 등번호 (KBO 선수 조회, 수동 입력)
 --   6. 혹사지수 가중치: 연속 등판일수 → 최근 7일 등판일수 (선발 등판은 1)
@@ -61,6 +63,8 @@ CREATE TABLE GAME (
     away_team_id  VARCHAR(10) NOT NULL REFERENCES TEAM(team_id),
     stadium       VARCHAR(10),                    -- [A]에 없음, 선택 입력
     game_number   INTEGER     NOT NULL DEFAULT 1, -- 더블헤더 차수
+    home_score    INTEGER,                        -- 최종 점수 ([A] 마지막 투구 후 점수)
+    away_score    INTEGER,
     CHECK (home_team_id <> away_team_id)
 );
 
@@ -95,6 +99,15 @@ CREATE TABLE SEASON_STATS_OFFICIAL (
     holds_official        INTEGER,              -- 홀드 (HLD)
     source                VARCHAR(30) NOT NULL DEFAULT 'KBO 기록실',
     collected_date        DATE NOT NULL
+);
+
+-- 8. 순위 결정전 (승률 동률일 때 최종 순위, 정규시즌 경기 기록에 없음 → 수동 입력) --
+CREATE TABLE STANDINGS_TIEBREAK (
+    season_id   INTEGER     NOT NULL REFERENCES SEASON(season_id),
+    team_id     VARCHAR(10) NOT NULL REFERENCES TEAM(team_id),
+    final_rank  INTEGER     NOT NULL,
+    note        VARCHAR(30),
+    PRIMARY KEY (season_id, team_id)
 );
 
 CREATE INDEX idx_game_date        ON GAME(game_date);
@@ -192,3 +205,28 @@ SELECT team_id, team_name, season_id,
        ROUND(SUM(season_workload) * 1.0 / COUNT(*), 1) AS workload_per_pitcher
 FROM V_PLAYER_SEASON_SUMMARY
 GROUP BY team_id, season_id;
+
+-- V5. 정규시즌 순위: 경기 최종 점수로 팀별 승·무·패 → 승률(무승부 제외) 순
+--     승률이 같으면 STANDINGS_TIEBREAK의 결정전 결과로 순위 확정
+CREATE VIEW V_TEAM_STANDINGS AS
+WITH res AS (
+    SELECT season_id, home_team_id AS team_id,
+           home_score > away_score AS w, home_score < away_score AS l, home_score = away_score AS d
+    FROM GAME
+    UNION ALL
+    SELECT season_id, away_team_id,
+           away_score > home_score, away_score < home_score, away_score = home_score
+    FROM GAME
+),
+rec AS (
+    SELECT r.season_id, r.team_id, t.team_name,
+           COUNT(*) AS games, SUM(w) AS wins, SUM(d) AS draws, SUM(l) AS losses,
+           ROUND(SUM(w) * 1.0 / NULLIF(SUM(w) + SUM(l), 0), 3) AS win_pct
+    FROM res r JOIN TEAM t USING (team_id)
+    GROUP BY r.season_id, r.team_id
+)
+SELECT rec.*,
+       COALESCE(tb.final_rank,
+                RANK() OVER (PARTITION BY rec.season_id ORDER BY rec.win_pct DESC)) AS final_rank,
+       tb.note AS rank_note
+FROM rec LEFT JOIN STANDINGS_TIEBREAK tb USING (season_id, team_id);
