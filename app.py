@@ -49,7 +49,7 @@ def show(target, chart, height=300):
     target.altair_chart(chart.properties(height=height).configure_view(strokeWidth=0)
                         .configure_legend(labelFontSize=12, titleFontSize=12, symbolSize=120))
 
-st.set_page_config(page_title="REDLINE PITCHER · 레드라인 피처", page_icon="⚾", layout="wide")
+st.set_page_config(page_title="PITCH LOAD · 피치로드", page_icon="⚾", layout="wide")
 
 
 def q(sql, params=()):
@@ -344,7 +344,7 @@ with h_help.popover("혹사지수란?"):
 # ② 이름 + 제목
 html(st, '<div style="margin:6px 0 12px">'
          '<div style="font-size:15px;font-weight:800;letter-spacing:.18em;color:#d62828">'
-         'REDLINE PITCHER <span style="letter-spacing:.05em">· 레드라인 피처</span></div>'
+         'PITCH LOAD <span style="letter-spacing:.05em">· 피치로드</span></div>'
          f'<div style="font-size:34px;font-weight:800;line-height:1.3;color:#1f2430;margin-top:2px">'
          f'{season} KBO 투수 등판 부담 추적</div>'
          '<div style="width:64px;height:5px;border-radius:3px;background:#d62828;margin-top:8px"></div>'
@@ -902,6 +902,40 @@ def page_teams():
                       | {"정규시즌 순위": st.column_config.NumberColumn(format="%d위"),
                          "승무패": st.column_config.Column("승-무-패")},
         hide_index=True, width="stretch")
+
+    # 부담 단계별 투구 수: 팀 투구를 던진 투수의 시즌 단계(높음·보통·낮음)별로 나눔
+    c1, c2 = st.columns([3, 2])
+    c1.markdown("**부담 단계별 투구 수** (팀 투구 중 단계별 투수가 던진 비중)")
+    scope = c2.radio("범위", ["구원 등판만", "전체 등판"], horizontal=True, key="lv_scope",
+                     label_visibility="collapsed")
+    lv_map = summary.drop_duplicates("player_id").set_index("player_id")["level"]
+    ap = q(f"""SELECT team_id, player_id, SUM(pitch_count) AS p
+              FROM V_APPEARANCE_WORKLOAD WHERE season_id = ?
+              {"AND appearance_type = '구원'" if scope == "구원 등판만" else ""}
+              GROUP BY team_id, player_id""", (season,))
+    ap["level"] = ap["player_id"].map(lv_map)
+    lvp = ap.dropna(subset=["level"]).groupby(["team_id", "level"], as_index=False)["p"].sum()
+    lvp["team_name"] = lvp["team_id"].map({v: k for k, v in TEAM_CODE.items()})
+    lvp["short"] = lvp["team_name"].map(TEAM_SHORT)
+    lvp["share"] = lvp["p"] / lvp.groupby("team_id")["p"].transform("sum")
+    lvp["단계"] = lvp["level"].str.split().str[-1]
+    lvp["ord"] = lvp["단계"].map({"높음": 0, "보통": 1, "낮음": 2})
+    hi = (lvp[lvp["단계"] == "높음"].set_index("short")["share"]
+          .reindex(lvp["short"].unique()).fillna(0).sort_values(ascending=False))
+    show(st, alt.Chart(lvp).mark_bar(size=22).encode(
+        y=alt.Y("short:N", sort=hi.index.tolist(), title=None,
+                axis=alt.Axis(labelFontSize=12, labelColor="#555", ticks=False, domain=False)),
+        x=alt.X("share:Q", stack="normalize", title=None,
+                axis=alt.Axis(format="%", labelColor="#999", grid=False, domain=False, ticks=False)),
+        color=alt.Color("단계:N", scale=alt.Scale(domain=["높음", "보통", "낮음"],
+                                                   range=[LEVEL_FG["🔴 높음"], LEVEL_FG["🟡 보통"],
+                                                          LEVEL_FG["🟢 낮음"]]),
+                        legend=alt.Legend(orient="top", title=None)),
+        order=alt.Order("ord:Q"),
+        tooltip=[alt.Tooltip("team_name:N", title="구단"), alt.Tooltip("단계:N"),
+                 alt.Tooltip("p:Q", title="투구 수", format=","),
+                 alt.Tooltip("share:Q", title="비중", format=".1%")]), height=340)
+    st.caption("투수 단계는 시즌 혹사지수 기준 · 높음 단계 비중이 큰 구단 순 · 전체 등판은 선발 투구가 대부분이라 높음 비중이 커짐")
 
     c1, c2 = st.columns([3, 2])
     c1.markdown("**시즌별 경기당 불펜 혹사지수 추이**")

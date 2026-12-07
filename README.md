@@ -1,4 +1,4 @@
-# REDLINE PITCHER · 레드라인 피처 — KBO 투수 등판 부담 추적 DB
+# PITCH LOAD · 피치로드 — KBO 투수 등판 부담 추적 DB
 
 ## 실행
     pip install -r requirements.txt
