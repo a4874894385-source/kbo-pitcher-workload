@@ -33,9 +33,7 @@ CREATE TABLE TEAM (
 -- 2. 선수 ------------------------------------------------------------
 CREATE TABLE PLAYER (
     player_id       VARCHAR(20) PRIMARY KEY,      -- [A]의 pitcher ID
-    player_name     VARCHAR(30) NOT NULL,
-    throwing_hand   VARCHAR(10),                  -- 좌투/우투 ([A]에 없음, 선택 입력)
-    birth_date      DATE
+    player_name     VARCHAR(30) NOT NULL          -- 투구 손·생년월일: 기능에 불필요하고 [A]에 없어 삭제
 );
 
 -- 3. 시즌 ------------------------------------------------------------
@@ -61,8 +59,7 @@ CREATE TABLE GAME (
     season_id     INTEGER     NOT NULL REFERENCES SEASON(season_id),
     home_team_id  VARCHAR(10) NOT NULL REFERENCES TEAM(team_id),
     away_team_id  VARCHAR(10) NOT NULL REFERENCES TEAM(team_id),
-    stadium       VARCHAR(10),                    -- [A]에 없음, 선택 입력
-    game_number   INTEGER     NOT NULL DEFAULT 1, -- 더블헤더 차수
+    game_number   INTEGER     NOT NULL DEFAULT 1, -- 더블헤더 차수 (경기장: 기능에 불필요하고 [A]에 없어 삭제)
     home_score    INTEGER,                        -- 최종 점수 ([A] 마지막 투구 후 점수)
     away_score    INTEGER,
     CHECK (home_team_id <> away_team_id)
