@@ -532,6 +532,9 @@ def table_height(key, n_rows):
 
 
 def show_table(df, cols, extra=None, key="tbl", note=None):
+    if df.empty:                           # 검색·필터 결과가 없으면 빈 표 대신 안내 (빈 표 서식 계산 시 에러 방지)
+        st.info("조건에 맞는 투수 없음 · 선수명이나 필터 변경 필요")
+        return
     out = df[cols].rename(columns=SUMMARY_COLS)
     labels = out["단계"].copy() if "단계" in out else None
     if labels is not None and "혹사지수" in out:
@@ -578,7 +581,7 @@ def page_team():
     name = search_box(c3, "선수명 검색", "name1", "선수명 입력 (예: 류현진)")
     df = filter_role(summary[summary["team_name"] == team], role)
     if name:
-        df = df[df["player_name"].str.contains(name)]
+        df = df[df["player_name"].str.contains(name, regex=False)]
     df = df.sort_values("season_workload", ascending=False)
     t_color = TEAM_COLOR.get(team, "#888")
     team_all = summary[summary["team_name"] == team]
