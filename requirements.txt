@@ -1,3 +1,5 @@
-streamlit
-pandas
+streamlit>=1.48
 altair
+pandas
+sqlalchemy>=2.0
+psycopg[binary]

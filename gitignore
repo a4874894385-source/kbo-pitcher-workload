@@ -1,0 +1,3 @@
+# 비밀번호가 들어 있는 접속 정보 → 절대 업로드 금지
+.streamlit/secrets.toml
+__pycache__/
